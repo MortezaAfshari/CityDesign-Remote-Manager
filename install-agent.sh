@@ -40,9 +40,38 @@ done
 [[ -n "$TOKEN" && -n "$SERVER_NAME" ]] || { echo "ERROR: --token and --name are required." >&2; usage >&2; exit 2; }
 [[ "$MANAGER_URL" == https://* ]] || { echo "ERROR: Manager URL must use HTTPS." >&2; exit 2; }
 MANAGER_URL="${MANAGER_URL%/}"
-command -v python3 >/dev/null 2>&1 || { echo "ERROR: Python 3 is required." >&2; exit 1; }
-command -v systemctl >/dev/null 2>&1 || { echo "ERROR: systemd is required." >&2; exit 1; }
-command -v curl >/dev/null 2>&1 || { echo "ERROR: curl is required." >&2; exit 1; }
+install_missing_packages() {
+  local need=0 cmd
+  for cmd in curl python3; do
+    command -v "$cmd" >/dev/null 2>&1 || need=1
+  done
+  if [[ ! -s /etc/ssl/certs/ca-certificates.crt && ! -s /etc/pki/tls/certs/ca-bundle.crt ]]; then need=1; fi
+  [[ "$need" -eq 1 ]] || return 0
+
+  echo "[PRECHECK] Installing missing prerequisites..."
+  if command -v apt-get >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y curl ca-certificates python3
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y curl ca-certificates python3
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y curl ca-certificates python3
+  elif command -v zypper >/dev/null 2>&1; then
+    zypper --non-interactive refresh
+    zypper --non-interactive install curl ca-certificates python3
+  elif command -v apk >/dev/null 2>&1; then
+    apk add --no-cache curl ca-certificates python3
+  else
+    echo "ERROR: No supported package manager found (apt, dnf, yum, zypper, apk)." >&2
+    exit 1
+  fi
+  command -v curl >/dev/null 2>&1 || { echo "ERROR: curl installation failed." >&2; exit 1; }
+  command -v python3 >/dev/null 2>&1 || { echo "ERROR: Python 3 installation failed." >&2; exit 1; }
+}
+
+install_missing_packages
+command -v systemctl >/dev/null 2>&1 || { echo "ERROR: systemd is required; this installer supports systemd-based Linux only." >&2; exit 1; }
 
 TMP_FILE="$(mktemp)"
 PAYLOAD_FILE="$(mktemp)"
